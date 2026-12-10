@@ -6,7 +6,7 @@ import {
 } from "@rin/config";
 import { getFrontendAIEnabled, readAIConfigFromMap } from "../utils/db-config";
 
-type ConfigMapLike = {
+export type ConfigMapLike = {
   all(): Promise<Map<string, unknown>>;
   set(key: string, value: unknown, save?: boolean): Promise<void>;
   save(): Promise<void>;

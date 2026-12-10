@@ -1,5 +1,6 @@
 import { WEBHOOK_URL_KEY } from "@rin/config";
 import { getAIConfig } from "../utils/db-config";
+import { getClientConfigWithDefaults, type ConfigMapLike } from "./config-helpers";
 
 type HealthStatus = "success" | "warning" | "danger";
 type HealthTextValues = Record<string, string | number | boolean>;
@@ -42,27 +43,37 @@ function text(key: string, values?: HealthTextValues): HealthText {
 }
 
 export async function buildHealthCheckResponse(
-  clientConfig: { get: (key: string) => Promise<any>; getOrDefault: <T>(key: string, defaultValue: T) => Promise<T> },
+  clientConfig: ConfigMapLike,
   serverConfig: { get: (key: string) => Promise<any>; getOrDefault: <T>(key: string, defaultValue: T) => Promise<T> },
   env: Env,
 ): Promise<HealthCheckResponse> {
-  const [
-    loginEnabled,
-    rssEnabled,
-    siteName,
-    siteAvatar,
-    webhookUrl,
-    friendCrontab,
-    aiConfig,
-  ] = await Promise.all([
-    clientConfig.getOrDefault("login.enabled", true),
-    clientConfig.getOrDefault("rss", false),
-    clientConfig.get("site.name"),
-    clientConfig.get("site.avatar"),
+  // Health must reflect the configuration the site actually serves, i.e. the
+  // database values merged with their environment-variable defaults (the same
+  // merge used by the client bootstrap endpoint). Reading the raw database rows
+  // would flag a site as unconfigured when a value is supplied via env vars.
+  const effectiveClientConfig = await getClientConfigWithDefaults(clientConfig, env);
+
+  const readBool = (value: unknown, fallback: boolean): boolean => {
+    if (typeof value === "boolean") return value;
+    if (typeof value === "string") {
+      const normalized = value.trim().toLowerCase();
+      if (normalized === "true" || normalized === "1") return true;
+      if (normalized === "false" || normalized === "0" || normalized === "") return false;
+    }
+    if (value === undefined || value === null) return fallback;
+    return Boolean(value);
+  };
+
+  const [webhookUrl, friendCrontab, aiConfig] = await Promise.all([
     serverConfig.get(WEBHOOK_URL_KEY),
     serverConfig.getOrDefault("friend_crontab", true),
     getAIConfig(serverConfig),
   ]);
+
+  const loginEnabled = readBool(effectiveClientConfig["login.enabled"], true);
+  const rssEnabled = readBool(effectiveClientConfig["rss"], false);
+  const siteName = effectiveClientConfig["site.name"];
+  const siteAvatar = effectiveClientConfig["site.avatar"];
 
   const items: HealthCheckItem[] = [];
   const githubReady = Boolean(env.RIN_GITHUB_CLIENT_ID && env.RIN_GITHUB_CLIENT_SECRET);
